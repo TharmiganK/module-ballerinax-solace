@@ -170,8 +170,8 @@ const string BINDING_SVC_NO_ONERROR_QUEUE = "test/binding/service/noonerror/queu
 
 // Synchronous consumer (client) data-binding queues - same sharing rationale as above.
 const string BINDING_CLIENT_POSITIVE_QUEUE = "test/binding/client/positive/queue";
-const string BINDING_CLIENT_CLOSED_RECORD_QUEUE = "test/binding/client/closed-record/queue";
-const string BINDING_CLIENT_NEVER_FIELD_QUEUE = "test/binding/client/never-field/queue";
+// Shared by the tests that bind to differently shaped message types, which run one after another.
+const string BINDING_CLIENT_RECORD_SHAPE_QUEUE = "test/binding/client/record-shape/queue";
 const string BINDING_CLIENT_REQUIRED_FIELD_QUEUE = "test/binding/client/required-field/queue";
 const string BINDING_CLIENT_MISMATCH_STRING_QUEUE = "test/binding/client/mismatch/string/queue";
 const string BINDING_CLIENT_MISMATCH_INT_QUEUE = "test/binding/client/mismatch/int/queue";

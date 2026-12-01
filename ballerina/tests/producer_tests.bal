@@ -697,8 +697,8 @@ isolated function testProducerSendAwaitAcknowledgementWithDirectMessage() return
     check producer->close();
     test:assertTrue(result is Error, "Awaiting acknowledgement of a DIRECT message should fail");
     if result is Error {
-        test:assertEquals(result.message(), "Awaiting acknowledgement requires the PERSISTENT delivery mode, " +
-                "as the broker does not acknowledge DIRECT messages");
+        test:assertEquals(result.message(), "Awaiting acknowledgement requires the PERSISTENT or NON_PERSISTENT " +
+                "delivery mode, as the broker does not acknowledge DIRECT messages");
     }
 }
 
