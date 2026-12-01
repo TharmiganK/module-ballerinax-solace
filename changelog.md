@@ -4,6 +4,12 @@ This file contains all the notable changes done to the Ballerina Solace package 
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- [Add the `dmqEligible` field to `solace:Message`, which marks a sent message as eligible for the dead message queue and is set on a received message; where the broker's DMQ settings honour the publisher's flag, a message sent without it is discarded instead of moved to the dead message queue when it is rejected, expires or reaches the maximum redelivery count](https://github.com/ballerina-platform/ballerina-library/issues/9953)
+
 ## [1.3.0] - 2026-11-27
 
 ### Fixed
