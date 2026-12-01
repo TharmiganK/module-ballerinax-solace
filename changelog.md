@@ -8,15 +8,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- [Add the `NON_PERSISTENT` member to `solace:DeliveryMode`, the delivery mode with which a received guaranteed message published as `DIRECT` or `NON_PERSISTENT` arrives; `sendAwaitAcknowledgement` accepts it like `PERSISTENT`. Code that handles only `DIRECT` and `PERSISTENT`, such as a `match` statement that returns from every arm, must handle it too](https://github.com/ballerina-platform/ballerina-library/issues/9958)
 - [Add the `dmqEligible` field to `solace:Message`, which marks a sent message as eligible for the dead message queue and is set on a received message; where the broker's DMQ settings honour the publisher's flag, a message sent without it is discarded instead of moved to the dead message queue when it is rejected, expires or reaches the maximum redelivery count](https://github.com/ballerina-platform/ballerina-library/issues/9953)
 
 ### Fixed
 
-- Fix the conversion of every received message failing with an internal error when the requested message type is a subtype of `solace:Message` that leaves out `properties` or declares it as `never`; only the fields that the type declares are now set on a received message
+- [Fix the conversion of every received message failing with an internal error when the requested message type is a subtype of `solace:Message` that leaves out `properties` or declares it as `never`; only the fields that the type declares are now set on a received message](https://github.com/ballerina-platform/ballerina-library/issues/9958)
+- [Fix the `deliveryMode` of a received message holding `NON_PERSISTENT`, which is not a member of `solace:DeliveryMode`, for a message published as `DIRECT` to a queue](https://github.com/ballerina-platform/ballerina-library/issues/9958)
 
 ### Changed
 
-- Fail data binding when the requested message type makes an optional `solace:Message` field, such as `messageId`, required and the received message does not carry it, instead of returning a value without that field; on a non-transacted queue or durable topic endpoint in `CLIENT_ACK` mode, the message is rejected
+- [Fail data binding when the requested message type makes an optional `solace:Message` field, such as `messageId`, required or gives it a default value, and the received message does not carry it, instead of returning a value without that field or with `()` in it; default values are not applied to a received message. A received value outside the type that the requested message type declares for a field, such as `NON_PERSISTENT` in `PERSISTENT deliveryMode`, also fails data binding. On a non-transacted queue or durable topic endpoint in `CLIENT_ACK` mode the message is rejected](https://github.com/ballerina-platform/ballerina-library/issues/9958)
 
 ## [1.3.0] - 2026-11-27
 

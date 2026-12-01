@@ -34,9 +34,9 @@ import io.ballerina.projects.plugins.SyntaxNodeAnalysisContext;
 import java.util.Optional;
 
 /**
- * Validates that the messages sent with {@code MessageProducer->sendAwaitAcknowledgement} use the PERSISTENT delivery
- * mode, as the broker does not acknowledge DIRECT messages. Only message values given as mapping constructors can be
- * validated at compile time, hence the remaining ones are validated at runtime.
+ * Validates that the messages sent with {@code MessageProducer->sendAwaitAcknowledgement} use the PERSISTENT or
+ * NON_PERSISTENT delivery mode, as the broker does not acknowledge DIRECT messages. Only message values given as
+ * mapping constructors can be validated at compile time, hence the remaining ones are validated at runtime.
  */
 final class SendAwaitAcknowledgementAnalysisTask implements AnalysisTask<SyntaxNodeAnalysisContext> {
 
@@ -99,13 +99,13 @@ final class SendAwaitAcknowledgementAnalysisTask implements AnalysisTask<SyntaxN
         }
         // The delivery mode defaults to DIRECT when it is not specified
         if (deliveryModeField == null) {
-            context.reportDiagnostic(PluginUtils.diagnostic(DiagnosticCode.NON_PERSISTENT_AWAITED_MESSAGE,
+            context.reportDiagnostic(PluginUtils.diagnostic(DiagnosticCode.DIRECT_AWAITED_MESSAGE,
                     message.location()));
             return;
         }
         Optional<ExpressionNode> deliveryMode = deliveryModeField.valueExpr();
         if (deliveryMode.isPresent() && isDirect(context, deliveryMode.get())) {
-            context.reportDiagnostic(PluginUtils.diagnostic(DiagnosticCode.NON_PERSISTENT_AWAITED_MESSAGE,
+            context.reportDiagnostic(PluginUtils.diagnostic(DiagnosticCode.DIRECT_AWAITED_MESSAGE,
                     deliveryMode.get().location()));
         }
     }

@@ -18,7 +18,7 @@ import ballerina/jballerina.java;
 
 # MessageProducer for publishing messages to Solace.
 #
-# Supports both guaranteed (PERSISTENT) and direct (DIRECT) message delivery modes.
+# Supports both guaranteed (PERSISTENT and NON_PERSISTENT) and direct (DIRECT) message delivery modes.
 # Messages are published to specified destinations (topics or queues). Guaranteed messages are sent either
 # asynchronously (`send`), or by waiting for the broker acknowledgement (`sendAwaitAcknowledgement`).
 #
@@ -71,9 +71,10 @@ public isolated client class MessageProducer {
     } external;
 
     # Send a guaranteed message to the specified destination and wait until the broker acknowledges it.
-    # Only `PERSISTENT` messages can be sent this way, as the broker does not acknowledge `DIRECT` messages.
+    # Only `PERSISTENT` and `NON_PERSISTENT` messages can be sent this way, as the broker does not acknowledge `DIRECT`
+    # messages.
     # 
-    # + message - The message to send. Must use the `PERSISTENT` delivery mode
+    # + message - The message to send. Must use the `PERSISTENT` or `NON_PERSISTENT` delivery mode
     # + destination - The destination to send to (topic or queue)
     # + timeout - The maximum time in seconds to wait for the broker acknowledgement
     # + return - `()` if the broker acknowledged the message, a `PublishRejectedError` if the broker rejected it, or an
@@ -83,8 +84,8 @@ public isolated client class MessageProducer {
             decimal timeout = 30.0) returns Error? {
         check validateMessage(message);
         if message.deliveryMode == DIRECT {
-            return error Error("Awaiting acknowledgement requires the PERSISTENT delivery mode, as the broker does " +
-                    "not acknowledge DIRECT messages");
+            return error Error("Awaiting acknowledgement requires the PERSISTENT or NON_PERSISTENT delivery mode, " +
+                    "as the broker does not acknowledge DIRECT messages");
         }
         if timeout <= 0d {
             return error Error("Acknowledgement timeout must be greater than 0");

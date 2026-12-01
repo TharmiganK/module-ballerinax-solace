@@ -336,7 +336,11 @@ public enum DeliveryMode {
     # cannot be reordered during topology changes, and cannot be delivered more than once (unless redelivered flag is set).
     # Retained on durable endpoints for disconnected clients. Recommended for applications requiring persistent storage
     # and reliable message delivery.
-    PERSISTENT
+    PERSISTENT,
+    # Guaranteed Messaging delivery mode that the broker handles in the same way as `PERSISTENT`. A message published
+    # with the `DIRECT` delivery mode to a queue, or to a topic that a queue subscribes to, is delivered from that queue
+    # with this mode.
+    NON_PERSISTENT
 }
 
 # Durability of a queue or topic subscription: DURABLE (persisted on broker) or TEMPORARY (ephemeral, auto-deleted)
@@ -369,15 +373,17 @@ public type TopicServiceConfiguration record {|
 # Service subscription configuration (sealed: QueueServiceConfiguration | TopicServiceConfiguration)
 public type ServiceConfiguration QueueServiceConfiguration|TopicServiceConfiguration;
 
-# Message type for publishing/consuming
+# Message type for publishing/consuming. A narrowed subtype used for receiving may leave out optional fields or make
+# them required, but default values that it declares are not applied to a received message: a field that is not
+# optional and that the message does not carry fails data binding.
 public type Message record {|
     # The payload of the message. When consuming, declare a narrowed subtype
     # (e.g. `record {|*Message; string payload;|}`) to have the payload data-bound
     # into the declared type
     anydata payload;
-    # Delivery mode for the message (DIRECT or PERSISTENT). `MessageProducer->send` accepts both modes, whereas
-    # `MessageProducer->sendAwaitAcknowledgement` accepts only PERSISTENT, as the broker does not acknowledge DIRECT
-    # messages
+    # Delivery mode for the message. `MessageProducer->send` accepts every mode, whereas
+    # `MessageProducer->sendAwaitAcknowledgement` accepts only the guaranteed modes, PERSISTENT and NON_PERSISTENT, as
+    # the broker does not acknowledge DIRECT messages
     DeliveryMode deliveryMode = DIRECT;
     # Message priority (0-9, where 9 is the highest)
     int priority?;
@@ -450,7 +456,7 @@ public const HTTP_CONTENT_ENCODING_PROP = "solace_httpContentEncoding";
 type InternalMessage record {|
     # The payload encoded in one of the wire-level shapes expected by native code.
     string|map<Value>|byte[] payload;
-    # Delivery mode for the message (DIRECT or PERSISTENT).
+    # Delivery mode for the message.
     DeliveryMode deliveryMode = DIRECT;
     # Message priority (0-9, where 9 is the highest).
     int priority?;

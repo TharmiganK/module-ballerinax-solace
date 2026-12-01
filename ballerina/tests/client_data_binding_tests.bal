@@ -317,10 +317,10 @@ function testClientBindClosedRecordWithoutOptionalFields() returns error? {
         messageId: "closed-record",
         dmqEligible: true,
         properties: {"source": "test"}
-    }, {queueName: BINDING_CLIENT_CLOSED_RECORD_QUEUE});
+    }, {queueName: BINDING_CLIENT_RECORD_SHAPE_QUEUE});
     check producer->close();
 
-    MessageConsumer consumer = check newBindingConsumer(BINDING_CLIENT_CLOSED_RECORD_QUEUE);
+    MessageConsumer consumer = check newBindingConsumer(BINDING_CLIENT_RECORD_SHAPE_QUEUE);
     MinimalStringMessage|Error? result = consumer->receive(DEFAULT_RECEIVE_TIMEOUT);
     check consumer->close();
     MinimalStringMessage? message = check result;
@@ -338,14 +338,14 @@ type NoPropertiesMessage record {|
     string payload;
 |};
 
-@test:Config {groups: ["client", "databinding"]}
+@test:Config {groups: ["client", "databinding"], dependsOn: [testClientBindClosedRecordWithoutOptionalFields]}
 function testClientBindRecordExcludingPropertiesWithNever() returns error? {
     MessageProducer producer = check new (BROKER_URL, {...connectionConfig()});
     check producer->send({payload: "no-properties", properties: {"source": "test"}},
-            {queueName: BINDING_CLIENT_NEVER_FIELD_QUEUE});
+            {queueName: BINDING_CLIENT_RECORD_SHAPE_QUEUE});
     check producer->close();
 
-    MessageConsumer consumer = check newBindingConsumer(BINDING_CLIENT_NEVER_FIELD_QUEUE);
+    MessageConsumer consumer = check newBindingConsumer(BINDING_CLIENT_RECORD_SHAPE_QUEUE);
     NoPropertiesMessage|Error? result = consumer->receive(DEFAULT_RECEIVE_TIMEOUT);
     check consumer->close();
     NoPropertiesMessage? message = check result;
@@ -375,7 +375,124 @@ function testClientBindMissingRequiredFieldClientAckRejects() returns error? {
     test:assertTrue(result is Error, "A message without a field that the type requires should fail data binding");
     if result is Error {
         test:assertEquals(result.message(), "Data binding failed: The message has no 'messageId', which the " +
-                "requested message type requires");
+                "requested message type does not declare as optional");
+    }
+    test:assertTrue(check queueIsEmpty(BINDING_CLIENT_REQUIRED_FIELD_QUEUE),
+            "CLIENT_ACK consumer should reject a message that cannot be bound");
+}
+
+type RequiredIdDefaultTypeMessage record {|
+    *Message;
+    string messageId;
+    string messageType = "fallback";
+    string payload;
+|};
+
+@test:Config {
+    groups: ["client", "databinding", "negative"],
+    dependsOn: [testClientBindMissingRequiredFieldClientAckRejects]
+}
+function testClientBindMissingRequiredFieldWithDefaultedField() returns error? {
+    check publishToQueue(BINDING_CLIENT_REQUIRED_FIELD_QUEUE, "no-message-id");
+    MessageConsumer consumer = check new (BROKER_URL, {
+        messageVpn: MESSAGE_VPN,
+        auth: {username: BROKER_USERNAME, password: BROKER_PASSWORD},
+        subscriptionConfig: {queueName: BINDING_CLIENT_REQUIRED_FIELD_QUEUE, ackMode: CLIENT_ACK}
+    });
+    RequiredIdDefaultTypeMessage|Error? result = consumer->receive(DEFAULT_RECEIVE_TIMEOUT);
+    check consumer->close();
+    test:assertTrue(result is Error, "A missing required field should fail data binding even when the type "
+            + "has defaults");
+    if result is Error {
+        test:assertEquals(result.message(), "Data binding failed: The message has no 'messageId', which the " +
+                "requested message type does not declare as optional");
+    }
+}
+
+type DefaultMessageTypeMessage record {|
+    *Message;
+    string messageType = "fallback";
+    string payload;
+|};
+
+@test:Config {
+    groups: ["client", "databinding", "negative"],
+    dependsOn: [testClientBindRecordExcludingPropertiesWithNever]
+}
+function testClientBindMissingFieldWithDefaultFails() returns error? {
+    check publishToQueue(BINDING_CLIENT_RECORD_SHAPE_QUEUE, "no-message-type");
+    // CLIENT_ACK rejects the unbindable message, so it cannot leak into the next test on this shared queue.
+    MessageConsumer consumer = check new (BROKER_URL, {
+        messageVpn: MESSAGE_VPN,
+        auth: {username: BROKER_USERNAME, password: BROKER_PASSWORD},
+        subscriptionConfig: {queueName: BINDING_CLIENT_RECORD_SHAPE_QUEUE, ackMode: CLIENT_ACK}
+    });
+    DefaultMessageTypeMessage|Error? result = consumer->receive(DEFAULT_RECEIVE_TIMEOUT);
+    check consumer->close();
+    test:assertTrue(result is Error, "A field with a default value that the message lacks should fail data binding");
+    if result is Error {
+        test:assertEquals(result.message(), "Data binding failed: The message has no 'messageType', which the " +
+                "requested message type does not declare as optional");
+    }
+    test:assertTrue(check queueIsEmpty(BINDING_CLIENT_RECORD_SHAPE_QUEUE),
+            "CLIENT_ACK consumer should reject a message that cannot be bound");
+}
+
+@test:Config {groups: ["client", "databinding"], dependsOn: [testClientBindMissingFieldWithDefaultFails]}
+function testClientReceiveDeliveryModes() returns error? {
+    MessageProducer producer = check new (BROKER_URL, {...connectionConfig()});
+    check producer->send({payload: "direct", messageId: "direct"}, {queueName: BINDING_CLIENT_RECORD_SHAPE_QUEUE});
+    check producer->sendAwaitAcknowledgement({payload: "persistent", messageId: "persistent", deliveryMode: PERSISTENT},
+            {queueName: BINDING_CLIENT_RECORD_SHAPE_QUEUE});
+    check producer->sendAwaitAcknowledgement(
+            {payload: "non-persistent", messageId: "non-persistent", deliveryMode: NON_PERSISTENT},
+            {queueName: BINDING_CLIENT_RECORD_SHAPE_QUEUE});
+    check producer->close();
+
+    MessageConsumer consumer = check newBindingConsumer(BINDING_CLIENT_RECORD_SHAPE_QUEUE);
+    map<DeliveryMode> modes = {};
+    error? result = ();
+    foreach int _ in 0 ..< 3 {
+        Message|Error? message = consumer->receive(DEFAULT_RECEIVE_TIMEOUT);
+        if message is Error {
+            result = message;
+            break;
+        }
+        if message is () {
+            result = error(string `Expected 3 messages, received ${modes.length()}`);
+            break;
+        }
+        modes[message.messageId ?: ""] = message.deliveryMode;
+    }
+    check consumer->close();
+    check result;
+    // The broker delivers a message published DIRECT to a queue as a NON_PERSISTENT guaranteed message.
+    test:assertEquals(modes, {"direct": NON_PERSISTENT, "persistent": PERSISTENT, "non-persistent": NON_PERSISTENT});
+}
+
+type PersistentOnlyMessage record {|
+    *Message;
+    PERSISTENT deliveryMode;
+    string payload;
+|};
+
+@test:Config {
+    groups: ["client", "databinding", "negative"],
+    dependsOn: [testClientBindMissingRequiredFieldWithDefaultedField]
+}
+function testClientBindNarrowedFieldMismatchClientAckRejects() returns error? {
+    check publishToQueue(BINDING_CLIENT_REQUIRED_FIELD_QUEUE, "direct");
+    MessageConsumer consumer = check new (BROKER_URL, {
+        messageVpn: MESSAGE_VPN,
+        auth: {username: BROKER_USERNAME, password: BROKER_PASSWORD},
+        subscriptionConfig: {queueName: BINDING_CLIENT_REQUIRED_FIELD_QUEUE, ackMode: CLIENT_ACK}
+    });
+    PersistentOnlyMessage|Error? result = consumer->receive(DEFAULT_RECEIVE_TIMEOUT);
+    check consumer->close();
+    test:assertTrue(result is Error, "A delivery mode outside the narrowed field type should fail data binding");
+    if result is Error {
+        test:assertEquals(result.message(), "Data binding failed: The message's 'deliveryMode' does not belong to " +
+                "the type that the requested message type declares for it");
     }
     test:assertTrue(check queueIsEmpty(BINDING_CLIENT_REQUIRED_FIELD_QUEUE),
             "CLIENT_ACK consumer should reject a message that cannot be bound");
