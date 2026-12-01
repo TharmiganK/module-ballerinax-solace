@@ -13,10 +13,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ### Fixed
 
 - Fix the conversion of every received message failing with an internal error when the requested message type is a subtype of `solace:Message` that leaves out `properties` or declares it as `never`; only the fields that the type declares are now set on a received message
+- [Fix a text message whose text the Solace API cannot decode, such as text published over the REST messaging API that contains a NUL character, or text in the message's XML content part, being delivered with a `()` payload and no error, so that a `CLIENT_ACK` application acknowledged it and the text was lost, and a payload declared as `string` held `()`; the text is now decoded, for both `MessageConsumer` and `Listener`](https://github.com/ballerina-platform/ballerina-library/issues/9952)
 
 ### Changed
 
 - Fail data binding when the requested message type makes an optional `solace:Message` field, such as `messageId`, required and the received message does not carry it, instead of returning a value without that field, except `properties`, which is set to an empty map; on a non-transacted queue or durable topic endpoint in `CLIENT_ACK` mode, the message is rejected
+- [Decode the text of a text message as strict UTF-8 instead of with the Solace API's lenient decoder, which decoded overlong and out-of-range sequences to the wrong characters, produced unpaired surrogates and failed with an unrelated error on a truncated sequence; a message whose text is not valid UTF-8 now fails data binding with an error that says so, and on a non-transacted queue or durable topic endpoint in `CLIENT_ACK` mode it is rejected](https://github.com/ballerina-platform/ballerina-library/issues/9952)
+- [Deliver a text message that carries no text with an empty `string` payload instead of `()`; an application that checks `payload is ()` to detect such a message must check for `""` instead](https://github.com/ballerina-platform/ballerina-library/issues/9952)
 - [Document that when `ackTimer` is unset the Solace API default of 1 second applies, instead of describing it as disabled, and that acknowledged messages are redelivered if the connection or process ends before their acknowledgements are sent](https://github.com/ballerina-platform/ballerina-library/issues/9954)
 
 ## [1.3.0] - 2026-11-27

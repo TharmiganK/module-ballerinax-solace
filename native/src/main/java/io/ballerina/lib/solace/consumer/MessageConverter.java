@@ -326,28 +326,34 @@ public class MessageConverter {
 
     private static Object getPayloadFromTextMessage(TextMessage message, Type payloadType, int typeTag)
             throws Exception {
-        String text = message.getText();
-        String textValue = text != null ? text : "";
-        if (typeTag == TypeTags.ANYDATA_TAG) {
-            if (isXmlMarked(message)) {
-                return XmlUtils.parse(textValue);
-            }
-            return StringUtils.fromString(text);
+        if (typeTag != TypeTags.ANYDATA_TAG && typeTag != TypeTags.STRING_TAG && typeTag != TypeTags.XML_TAG) {
+            throw new BallerinaSolaceDatabindingException(
+                    String.format("Data binding failed: Cannot bind TextMessage to type '%s'. " +
+                            "Expected 'string' or 'xml'", payloadType));
         }
-        if (typeTag == TypeTags.STRING_TAG) {
-            return StringUtils.fromString(text);
+        boolean bindAsXml = typeTag != TypeTags.STRING_TAG && isXmlMarked(message);
+        if (typeTag == TypeTags.XML_TAG && !bindAsXml) {
+            throw new BallerinaSolaceDatabindingException(
+                    "Data binding failed: Cannot bind TextMessage to 'xml' type. Message is missing XML " +
+                            "marker property");
         }
-        if (typeTag == TypeTags.XML_TAG) {
-            if (!isXmlMarked(message)) {
-                throw new BallerinaSolaceDatabindingException(
-                        "Data binding failed: Cannot bind TextMessage to 'xml' type. Message is missing XML " +
-                                "marker property");
-            }
-            return XmlUtils.parse(textValue);
+        String text = readText(message);
+        return bindAsXml ? XmlUtils.parse(text) : StringUtils.fromString(text);
+    }
+
+    static String readText(TextMessage message) {
+        ByteBuffer attachment = message.getAttachmentByteBuffer();
+        if (attachment != null && attachment.hasRemaining()) {
+            return SdtTextDecoder.decode(attachment);
         }
-        throw new BallerinaSolaceDatabindingException(
-                String.format("Data binding failed: Cannot bind TextMessage to type '%s'. " +
-                        "Expected 'string' or 'xml'", payloadType));
+        int contentLength = message.getContentLength();
+        if (contentLength > 0) {
+            // Some publishers put the text in the XML content part, which getText() does not read.
+            byte[] content = new byte[contentLength];
+            message.readContentBytes(content);
+            return SdtTextDecoder.decodeUtf8(content);
+        }
+        return "";
     }
 
     private static boolean isXmlMarked(XMLMessage message) throws Exception {
