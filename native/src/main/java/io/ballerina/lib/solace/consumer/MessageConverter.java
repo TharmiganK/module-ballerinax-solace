@@ -37,11 +37,13 @@ import io.ballerina.runtime.api.types.MapType;
 import io.ballerina.runtime.api.types.RecordType;
 import io.ballerina.runtime.api.types.Type;
 import io.ballerina.runtime.api.types.TypeTags;
+import io.ballerina.runtime.api.types.UnionType;
 import io.ballerina.runtime.api.utils.JsonUtils;
 import io.ballerina.runtime.api.utils.StringUtils;
 import io.ballerina.runtime.api.utils.TypeUtils;
 import io.ballerina.runtime.api.utils.ValueUtils;
 import io.ballerina.runtime.api.utils.XmlUtils;
+import io.ballerina.runtime.api.values.BArray;
 import io.ballerina.runtime.api.values.BError;
 import io.ballerina.runtime.api.values.BMap;
 import io.ballerina.runtime.api.values.BString;
@@ -242,9 +244,15 @@ public class MessageConverter {
         if (!isDeclared(fields, key)) {
             return;
         }
+        Type fieldType = fields.get(key.getValue()).getFieldType();
+        if (needsDefault(value, fieldType)) {
+            throw new BallerinaSolaceDatabindingException(String.format("Data binding failed: The message's '%s' " +
+                    "lacks a field that the requested message type gives a default value, which is not applied",
+                    key.getValue()));
+        }
         // A subtype may also narrow the field's type, for example to `PERSISTENT deliveryMode`.
         try {
-            values.put(key.getValue(), ValueUtils.convert(value, fields.get(key.getValue()).getFieldType()));
+            values.put(key.getValue(), ValueUtils.convert(value, fieldType));
         } catch (BError e) {
             throw new BallerinaSolaceDatabindingException(String.format("Data binding failed: The message's '%s' " +
                     "does not belong to the type that the requested message type declares for it", key.getValue()));
@@ -261,6 +269,48 @@ public class MessageConverter {
                         field.getFieldName()));
             }
         }
+    }
+
+    // ValueUtils.convert fills a missing defaulted field of a nested record, such as one in `map<P> properties`, by
+    // running Ballerina code. A union member is checked too, as the conversion may pick it.
+    private static boolean needsDefault(Object value, Type type) {
+        if (!(value instanceof BMap<?, ?> map)) {
+            return false;
+        }
+        Type impliedType = TypeUtils.getImpliedType(type);
+        return switch (impliedType.getTag()) {
+            case TypeTags.RECORD_TYPE_TAG -> recordNeedsDefault(map, (RecordType) impliedType);
+            case TypeTags.MAP_TAG -> map.values().stream()
+                    .anyMatch(member -> needsDefault(member, ((MapType) impliedType).getConstrainedType()));
+            case TypeTags.UNION_TAG -> ((UnionType) impliedType).getMemberTypes().stream()
+                    .anyMatch(member -> needsDefault(value, member));
+            default -> false;
+        };
+    }
+
+    private static boolean recordNeedsDefault(BMap<?, ?> map, RecordType recordType) {
+        Map<String, Field> fields = recordType.getFields();
+        for (Field field : fields.values()) {
+            BString name = StringUtils.fromString(field.getFieldName());
+            if (map.containsKey(name)) {
+                if (needsDefault(map.get(name), field.getFieldType())) {
+                    return true;
+                }
+            } else if (!SymbolFlags.isFlagOn(field.getFlags(), SymbolFlags.REQUIRED)
+                    && !SymbolFlags.isFlagOn(field.getFlags(), SymbolFlags.OPTIONAL)) {
+                return true;
+            }
+        }
+        Type restType = recordType.getRestFieldType();
+        if (restType == null) {
+            return false;
+        }
+        for (Map.Entry<?, ?> entry : map.entrySet()) {
+            if (!fields.containsKey(entry.getKey().toString()) && needsDefault(entry.getValue(), restType)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // A subtype that includes `*Message` excludes an optional field by redeclaring it as `never`.
@@ -410,7 +460,17 @@ public class MessageConverter {
         if (typeTag == TypeTags.ARRAY_TAG) {
             Type elementType = TypeUtils.getReferredType(((ArrayType) payloadType).getElementType());
             if (elementType.getTag() == TypeTags.BYTE_TAG) {
-                return ValueCreator.createArrayValue(bytes);
+                BArray array = ValueCreator.createArrayValue(bytes);
+                ArrayType arrayType = (ArrayType) payloadType;
+                if (arrayType.getState() != ArrayType.ArrayState.CLOSED) {
+                    return array;
+                }
+                // Conversion would zero-fill a shorter payload, so a fixed-length type requires the exact length.
+                if (arrayType.getSize() != bytes.length) {
+                    throw new BallerinaSolaceDatabindingException(String.format("Data binding failed: Cannot bind " +
+                            "a payload of %d bytes to type '%s'", bytes.length, payloadType));
+                }
+                return ValueUtils.convert(array, payloadType);
             }
         }
         String jsonString = new String(bytes, StandardCharsets.UTF_8);

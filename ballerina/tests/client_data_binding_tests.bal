@@ -521,3 +521,84 @@ function testClientBindNarrowedFieldMismatchClientAckRejects() returns error? {
     test:assertTrue(check queueIsEmpty(BINDING_CLIENT_REQUIRED_FIELD_QUEUE),
             "CLIENT_ACK consumer should reject a message that cannot be bound");
 }
+
+type PropertyMetadata record {|
+    string origin;
+    string kind = "fallback";
+|};
+
+type FixedPayloadMessage record {|
+    *Message;
+    map<PropertyMetadata> properties;
+    byte[3] payload;
+|};
+
+@test:Config {groups: ["client", "databinding"], dependsOn: [testClientReceiveDeliveryModes]}
+function testClientBindFixedLengthPayloadAndNestedProperties() returns error? {
+    byte[] payload = [1, 2, 3];
+    MessageProducer producer = check new (BROKER_URL, {...connectionConfig()});
+    check producer->send({payload, properties: {"meta": {"origin": "test", "kind": "audit"}}},
+            {queueName: BINDING_CLIENT_RECORD_SHAPE_QUEUE});
+    check producer->close();
+
+    MessageConsumer consumer = check newBindingConsumer(BINDING_CLIENT_RECORD_SHAPE_QUEUE);
+    FixedPayloadMessage|Error? result = consumer->receive(DEFAULT_RECEIVE_TIMEOUT);
+    check consumer->close();
+    FixedPayloadMessage? message = check result;
+    if message is () {
+        test:assertFail("Should receive a message");
+    }
+    test:assertEquals(message.payload, [1, 2, 3]);
+    test:assertEquals(message.properties, {"meta": {"origin": "test", "kind": "audit"}});
+}
+
+@test:Config {
+    groups: ["client", "databinding", "negative"],
+    dependsOn: [testClientBindNarrowedFieldMismatchClientAckRejects]
+}
+function testClientBindNestedPropertyMissingDefaultedFieldClientAckRejects() returns error? {
+    byte[] payload = [1, 2, 3];
+    MessageProducer producer = check new (BROKER_URL, {...connectionConfig()});
+    check producer->send({payload, properties: {"meta": {"origin": "test"}}},
+            {queueName: BINDING_CLIENT_REQUIRED_FIELD_QUEUE});
+    check producer->close();
+    MessageConsumer consumer = check new (BROKER_URL, {
+        messageVpn: MESSAGE_VPN,
+        auth: {username: BROKER_USERNAME, password: BROKER_PASSWORD},
+        subscriptionConfig: {queueName: BINDING_CLIENT_REQUIRED_FIELD_QUEUE, ackMode: CLIENT_ACK}
+    });
+    FixedPayloadMessage|Error? result = consumer->receive(DEFAULT_RECEIVE_TIMEOUT);
+    check consumer->close();
+    test:assertTrue(result is Error, "A nested property without a defaulted field should fail data binding");
+    if result is Error {
+        test:assertEquals(result.message(), "Data binding failed: The message's 'properties' lacks a field that " +
+                "the requested message type gives a default value, which is not applied");
+    }
+    test:assertTrue(check queueIsEmpty(BINDING_CLIENT_REQUIRED_FIELD_QUEUE),
+            "CLIENT_ACK consumer should reject a message that cannot be bound");
+}
+
+@test:Config {
+    groups: ["client", "databinding", "negative"],
+    dependsOn: [testClientBindNestedPropertyMissingDefaultedFieldClientAckRejects]
+}
+function testClientBindFixedLengthPayloadMismatchClientAckRejects() returns error? {
+    byte[] payload = [1, 2];
+    MessageProducer producer = check new (BROKER_URL, {...connectionConfig()});
+    check producer->send({payload, properties: {"meta": {"origin": "test", "kind": "audit"}}},
+            {queueName: BINDING_CLIENT_REQUIRED_FIELD_QUEUE});
+    check producer->close();
+    MessageConsumer consumer = check new (BROKER_URL, {
+        messageVpn: MESSAGE_VPN,
+        auth: {username: BROKER_USERNAME, password: BROKER_PASSWORD},
+        subscriptionConfig: {queueName: BINDING_CLIENT_REQUIRED_FIELD_QUEUE, ackMode: CLIENT_ACK}
+    });
+    FixedPayloadMessage|Error? result = consumer->receive(DEFAULT_RECEIVE_TIMEOUT);
+    check consumer->close();
+    test:assertTrue(result is Error, "A payload whose length differs from the fixed-length type should fail");
+    if result is Error {
+        test:assertEquals(result.message(), "Data binding failed: Cannot bind a payload of 2 bytes to type 'byte[3]'");
+    }
+    test:assertTrue(check queueIsEmpty(BINDING_CLIENT_REQUIRED_FIELD_QUEUE),
+            "CLIENT_ACK consumer should reject a message that cannot be bound");
+}
