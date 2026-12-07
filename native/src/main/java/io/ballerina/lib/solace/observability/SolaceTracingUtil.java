@@ -132,6 +132,14 @@ public class SolaceTracingUtil {
         for (String field : propagationFields()) {
             putIfPresent(carrier, props, field);
         }
+        // A narrowed `properties` type may have left the trace-context out of the bound properties.
+        if (carrier.isEmpty() && propsObj instanceof BMap
+                && message.getNativeData(NATIVE_MESSAGE) instanceof XMLMessage xmlMessage) {
+            BMap<BString, Object> nativeProps = nativeTraceProperties(xmlMessage);
+            for (String field : propagationFields()) {
+                putIfPresent(carrier, nativeProps, field);
+            }
+        }
         return carrier;
     }
 
@@ -286,7 +294,12 @@ public class SolaceTracingUtil {
                 context.isSampled() ? SAMPLED_FLAGS : NOT_SAMPLED_FLAGS);
     }
 
-    private static Collection<String> propagationFields() {
+    /**
+     * Returns the names of the properties that carry the trace-context under the configured propagator.
+     *
+     * @return the property names, or an empty collection when tracing is not initialized
+     */
+    public static Collection<String> propagationFields() {
         TracersStore store = TracersStore.getInstance();
         if (!store.isInitialized()) {
             return Collections.emptyList();

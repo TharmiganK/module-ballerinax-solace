@@ -112,6 +112,16 @@ public class SolaceTracingUtilTest {
         assertEquals(SolaceTracingUtil.extractTraceContextHeaders(message), Map.of("traceparent", BROKER_TRACEPARENT));
     }
 
+    @Test
+    public void testReadsTraceContextFromNativeMessageWhenPropertiesLackIt() throws Exception {
+        BMap<BString, Object> message = receivedMessage();
+        BMap<BString, Object> properties = ValueCreator.createMapValue();
+        properties.put(StringUtils.fromString("count"), 5L);
+        message.put(PROPERTIES_KEY, properties);
+
+        assertEquals(SolaceTracingUtil.extractTraceContextHeaders(message), Map.of("traceparent", NATIVE_TRACEPARENT));
+    }
+
     private static BMap<BString, Object> receivedMessage() throws Exception {
         TextMessage nativeMessage = JCSMPFactory.onlyInstance().createMessage(TextMessage.class);
         SDTMap nativeProperties = JCSMPFactory.onlyInstance().createMap();

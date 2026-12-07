@@ -718,3 +718,85 @@ function testClientBindMapMessageToNarrowedMapClientAckRejects() returns error? 
     test:assertTrue(check queueIsEmpty(BINDING_CLIENT_REQUIRED_FIELD_QUEUE),
             "CLIENT_ACK consumer should reject a message that cannot be bound");
 }
+
+type UnionScalarPropertiesMessage record {|
+    *Message;
+    map<int>|map<string> properties;
+    string payload;
+|};
+
+type ReadOnlyMinimalStringMessage readonly & MinimalStringMessage;
+
+type ReadOnlyMapPayloadMessage record {|
+    *Message;
+    readonly & map<Value> payload;
+|};
+
+@test:Config {groups: ["client", "databinding"], dependsOn: [testClientBindUnionAndRecordProperties]}
+function testClientBindHeaderPropertiesAndReadOnlyTypes() returns error? {
+    map<Value> mapPayload = {"a": 1};
+    MessageProducer producer = check new (BROKER_URL, {...connectionConfig()});
+    check producer->send({payload: "headers", properties: {"count": 5, [HTTP_CONTENT_TYPE_PROP]: "text/plain"}},
+            {queueName: BINDING_CLIENT_RECORD_SHAPE_QUEUE});
+    check producer->send({payload: mapPayload}, {queueName: BINDING_CLIENT_RECORD_SHAPE_QUEUE});
+    check producer->send({payload: "readonly"}, {queueName: BINDING_CLIENT_RECORD_SHAPE_QUEUE});
+    check producer->close();
+
+    MessageConsumer consumer = check newBindingConsumer(BINDING_CLIENT_RECORD_SHAPE_QUEUE);
+    UnionScalarPropertiesMessage|Error? headersResult = consumer->receive(DEFAULT_RECEIVE_TIMEOUT);
+    ReadOnlyMapPayloadMessage|Error? mapResult = consumer->receive(DEFAULT_RECEIVE_TIMEOUT);
+    ReadOnlyMinimalStringMessage|Error? readOnlyResult = consumer->receive(DEFAULT_RECEIVE_TIMEOUT);
+    check consumer->close();
+
+    UnionScalarPropertiesMessage? headersMessage = check headersResult;
+    if headersMessage is () {
+        test:assertFail("Should receive the message with header properties");
+    }
+    // The HTTP content type surfaced from the header fits neither member together with `count`, so it is left out.
+    test:assertEquals(headersMessage.properties, {"count": 5});
+
+    ReadOnlyMapPayloadMessage? mapMessage = check mapResult;
+    if mapMessage is () {
+        test:assertFail("Should receive the message with a read-only map payload");
+    }
+    test:assertEquals(mapMessage.payload, {"a": 1});
+    test:assertTrue(mapMessage.payload.isReadOnly(), "A readonly payload type should give a readonly payload");
+
+    ReadOnlyMinimalStringMessage? readOnlyMessage = check readOnlyResult;
+    if readOnlyMessage is () {
+        test:assertFail("Should receive the message with a read-only message type");
+    }
+    test:assertEquals(readOnlyMessage.payload, "readonly");
+    test:assertTrue(readOnlyMessage.isReadOnly(), "A readonly message type should give a readonly message");
+}
+
+type FixedArrayInTupleRecord record {|
+    [string, int[3]] pair;
+|};
+
+type FixedArrayInTupleMessage record {|
+    *Message;
+    FixedArrayInTupleRecord payload;
+|};
+
+@test:Config {
+    groups: ["client", "databinding", "negative"],
+    dependsOn: [testClientBindMapMessageToNarrowedMapClientAckRejects]
+}
+function testClientBindShortFixedArrayInTupleClientAckRejects() returns error? {
+    check publishToQueue(BINDING_CLIENT_REQUIRED_FIELD_QUEUE, {pair: ["a", [1]]}.toJsonString().toBytes());
+    MessageConsumer consumer = check new (BROKER_URL, {
+        messageVpn: MESSAGE_VPN,
+        auth: {username: BROKER_USERNAME, password: BROKER_PASSWORD},
+        subscriptionConfig: {queueName: BINDING_CLIENT_REQUIRED_FIELD_QUEUE, ackMode: CLIENT_ACK}
+    });
+    FixedArrayInTupleMessage|Error? result = consumer->receive(DEFAULT_RECEIVE_TIMEOUT);
+    check consumer->close();
+    test:assertTrue(result is Error, "A short fixed-length array in a tuple should fail data binding");
+    if result is Error {
+        test:assertEquals(result.message(), "Data binding failed: The payload has fewer elements than a " +
+                "fixed-length array that the requested type declares for it");
+    }
+    test:assertTrue(check queueIsEmpty(BINDING_CLIENT_REQUIRED_FIELD_QUEUE),
+            "CLIENT_ACK consumer should reject a message that cannot be bound");
+}
