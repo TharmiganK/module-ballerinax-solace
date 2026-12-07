@@ -431,6 +431,8 @@ function testClientBindMissingRequiredFieldWithDefaultedField() returns error? {
         test:assertEquals(result.message(), "Data binding failed: The message has no 'messageId', which the " +
                 "requested message type does not declare as optional");
     }
+    test:assertTrue(check queueIsEmpty(BINDING_CLIENT_REQUIRED_FIELD_QUEUE),
+            "CLIENT_ACK consumer should reject a message that cannot be bound");
 }
 
 type DefaultMessageTypeMessage record {|
@@ -537,8 +539,13 @@ type FixedPayloadMessage record {|
 function testClientBindFixedLengthPayloadAndNestedProperties() returns error? {
     byte[] payload = [1, 2, 3];
     MessageProducer producer = check new (BROKER_URL, {...connectionConfig()});
-    check producer->send({payload, properties: {"meta": {"origin": "test", "kind": "audit"}}},
-            {queueName: BINDING_CLIENT_RECORD_SHAPE_QUEUE});
+    check producer->send({
+        payload,
+        properties: {
+            "meta": {"origin": "test", "kind": "audit"},
+            [HTTP_CONTENT_TYPE_PROP]: "application/octet-stream"
+        }
+    }, {queueName: BINDING_CLIENT_RECORD_SHAPE_QUEUE});
     check producer->close();
 
     MessageConsumer consumer = check newBindingConsumer(BINDING_CLIENT_RECORD_SHAPE_QUEUE);
@@ -549,6 +556,7 @@ function testClientBindFixedLengthPayloadAndNestedProperties() returns error? {
         test:assertFail("Should receive a message");
     }
     test:assertEquals(message.payload, [1, 2, 3]);
+    // The HTTP content type surfaced from the message header is left out, as the narrowed type cannot hold it.
     test:assertEquals(message.properties, {"meta": {"origin": "test", "kind": "audit"}});
 }
 
@@ -571,8 +579,9 @@ function testClientBindNestedPropertyMissingDefaultedFieldClientAckRejects() ret
     check consumer->close();
     test:assertTrue(result is Error, "A nested property without a defaulted field should fail data binding");
     if result is Error {
-        test:assertEquals(result.message(), "Data binding failed: The message's 'properties' lacks a field that " +
-                "the requested message type gives a default value, which is not applied");
+        test:assertEquals(result.message(), "Data binding failed: The message's 'properties' lacks a field with a " +
+                "default value or an element of a fixed-length array that the requested message type declares, " +
+                "which is not filled in");
     }
     test:assertTrue(check queueIsEmpty(BINDING_CLIENT_REQUIRED_FIELD_QUEUE),
             "CLIENT_ACK consumer should reject a message that cannot be bound");
@@ -598,6 +607,113 @@ function testClientBindFixedLengthPayloadMismatchClientAckRejects() returns erro
     test:assertTrue(result is Error, "A payload whose length differs from the fixed-length type should fail");
     if result is Error {
         test:assertEquals(result.message(), "Data binding failed: Cannot bind a payload of 2 bytes to type 'byte[3]'");
+    }
+    test:assertTrue(check queueIsEmpty(BINDING_CLIENT_REQUIRED_FIELD_QUEUE),
+            "CLIENT_ACK consumer should reject a message that cannot be bound");
+}
+
+type UnionPropertiesMessage record {|
+    *Message;
+    map<PropertyMetadata|map<string>> properties;
+    string payload;
+|};
+
+type RecordPropertiesMessage record {|
+    *Message;
+    record {|string origin;|} properties;
+    readonly & byte[] payload;
+|};
+
+@test:Config {groups: ["client", "databinding"], dependsOn: [testClientBindFixedLengthPayloadAndNestedProperties]}
+function testClientBindUnionAndRecordProperties() returns error? {
+    byte[] bytes = [4, 5];
+    MessageProducer producer = check new (BROKER_URL, {...connectionConfig()});
+    check producer->send({payload: "union", properties: {"meta": {"origin": "test"}}},
+            {queueName: BINDING_CLIENT_RECORD_SHAPE_QUEUE});
+    check producer->send({payload: bytes, properties: {"origin": "test"}},
+            {queueName: BINDING_CLIENT_RECORD_SHAPE_QUEUE});
+    check producer->close();
+
+    MessageConsumer consumer = check new (BROKER_URL, {
+        messageVpn: MESSAGE_VPN,
+        auth: {username: BROKER_USERNAME, password: BROKER_PASSWORD},
+        subscriptionConfig: {queueName: BINDING_CLIENT_RECORD_SHAPE_QUEUE, ackMode: CLIENT_ACK}
+    });
+    UnionPropertiesMessage|Error? unionResult = consumer->receive(DEFAULT_RECEIVE_TIMEOUT);
+    RecordPropertiesMessage|Error? recordResult = consumer->receive(DEFAULT_RECEIVE_TIMEOUT);
+    if recordResult is RecordPropertiesMessage {
+        check consumer->ack(recordResult);
+    }
+    check consumer->close();
+
+    // The conversion picks `PropertyMetadata`, filling in its default, although the nested map fits `map<string>`.
+    test:assertTrue(unionResult is Error, "A union member that needs a default should fail data binding");
+
+    RecordPropertiesMessage? recordMessage = check recordResult;
+    if recordMessage is () {
+        test:assertFail("Should receive the message with record properties");
+    }
+    test:assertEquals(recordMessage.properties, {origin: "test"});
+    test:assertEquals(recordMessage.payload, [4, 5]);
+    test:assertTrue(recordMessage.payload.isReadOnly(), "A readonly payload type should give a readonly payload");
+    test:assertTrue(check queueIsEmpty(BINDING_CLIENT_RECORD_SHAPE_QUEUE),
+            "CLIENT_ACK consumer should reject a message that cannot be bound");
+}
+
+type FixedArrayRecord record {|
+    int[3] values;
+|};
+
+type FixedArrayJsonMessage record {|
+    *Message;
+    FixedArrayRecord payload;
+|};
+
+@test:Config {
+    groups: ["client", "databinding", "negative"],
+    dependsOn: [testClientBindFixedLengthPayloadMismatchClientAckRejects]
+}
+function testClientBindShortNestedFixedArrayClientAckRejects() returns error? {
+    check publishToQueue(BINDING_CLIENT_REQUIRED_FIELD_QUEUE, {values: [1, 2]}.toJsonString().toBytes());
+    MessageConsumer consumer = check new (BROKER_URL, {
+        messageVpn: MESSAGE_VPN,
+        auth: {username: BROKER_USERNAME, password: BROKER_PASSWORD},
+        subscriptionConfig: {queueName: BINDING_CLIENT_REQUIRED_FIELD_QUEUE, ackMode: CLIENT_ACK}
+    });
+    FixedArrayJsonMessage|Error? result = consumer->receive(DEFAULT_RECEIVE_TIMEOUT);
+    check consumer->close();
+    test:assertTrue(result is Error, "A JSON array shorter than the fixed-length type should fail data binding");
+    if result is Error {
+        test:assertEquals(result.message(), "Data binding failed: The payload has fewer elements than a " +
+                "fixed-length array that the requested type declares for it");
+    }
+    test:assertTrue(check queueIsEmpty(BINDING_CLIENT_REQUIRED_FIELD_QUEUE),
+            "CLIENT_ACK consumer should reject a message that cannot be bound");
+}
+
+type IntMapMessage record {|
+    *Message;
+    map<int> payload;
+|};
+
+@test:Config {
+    groups: ["client", "databinding", "negative"],
+    dependsOn: [testClientBindShortNestedFixedArrayClientAckRejects]
+}
+function testClientBindMapMessageToNarrowedMapClientAckRejects() returns error? {
+    map<Value> payload = {"a": "not-an-int"};
+    check publishToQueue(BINDING_CLIENT_REQUIRED_FIELD_QUEUE, payload);
+    MessageConsumer consumer = check new (BROKER_URL, {
+        messageVpn: MESSAGE_VPN,
+        auth: {username: BROKER_USERNAME, password: BROKER_PASSWORD},
+        subscriptionConfig: {queueName: BINDING_CLIENT_REQUIRED_FIELD_QUEUE, ackMode: CLIENT_ACK}
+    });
+    IntMapMessage|Error? result = consumer->receive(DEFAULT_RECEIVE_TIMEOUT);
+    check consumer->close();
+    test:assertTrue(result is Error, "A map entry outside the narrowed map type should fail data binding");
+    if result is Error {
+        test:assertTrue(result.message().startsWith("Data binding failed: "),
+                "Error message should indicate a data binding failure");
     }
     test:assertTrue(check queueIsEmpty(BINDING_CLIENT_REQUIRED_FIELD_QUEUE),
             "CLIENT_ACK consumer should reject a message that cannot be bound");
