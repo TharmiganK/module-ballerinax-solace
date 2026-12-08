@@ -55,7 +55,10 @@ public enum AcknowledgementMode {
     # [DMQ settings](https://docs.solace.com/Messaging/Guaranteed-Msg/Setting-Dead-Msg-Queues.htm) route it there,
     # and the broker discards it otherwise. Messages received on a direct topic subscription are neither acknowledged
     # nor redelivered.
-    # For a `solace:MessageConsumer`, the message is acknowledged when it is received.
+    # For a non-transacted `solace:MessageConsumer` on a queue or durable topic endpoint, the message is acknowledged
+    # when it is received, so a message that then cannot be converted or bound is not redelivered once its
+    # acknowledgement reaches the broker; on a transacted consumer the transaction settles the message instead (see
+    # `MessageConsumer.receive`).
     AUTO_ACK,
     # The message must be settled explicitly using `ack` or `nack`. For a `solace:Listener` service on a queue or
     # durable topic endpoint of a non-transacted listener, a message that cannot be converted or bound to the declared

@@ -29,7 +29,7 @@ import ballerina/jballerina.java;
 #     auth = {username: "default"},
 #     subscriptionConfig = {
 #         queueName: "orders",
-#         ackMode: "SUPPORTED_MESSAGE_ACK_AUTO"
+#         ackMode: solace:AUTO_ACK
 #     }
 # );
 # solace:Message? msg = check consumer->receive(5.0);
@@ -75,7 +75,10 @@ public isolated client class MessageConsumer {
     # consumer on a queue or durable topic endpoint, the message is also rejected, because it is never returned to be
     # settled. It moves to the queue's dead message queue if the broker's
     # [DMQ settings](https://docs.solace.com/Messaging/Guaranteed-Msg/Setting-Dead-Msg-Queues.htm) route it there,
-    # and is discarded otherwise.
+    # and is discarded otherwise. A non-transacted `AUTO_ACK` consumer on a queue or durable topic endpoint has
+    # already acknowledged the message on receipt, so it is not redelivered once that acknowledgement reaches the
+    # broker. On a direct topic subscription, in either ack mode, the message is discarded. On a transacted consumer,
+    # the message is part of the transaction: a `commit` consumes it unprocessed and a `rollback` redelivers it.
     #
     # + timeout - Maximum time in seconds to wait for a message. A nil or zero timeout never expires, and a negative
     # timeout returns an `Error`
@@ -96,7 +99,10 @@ public isolated client class MessageConsumer {
     # consumer on a queue or durable topic endpoint, the message is also rejected, because it is never returned to be
     # settled. It moves to the queue's dead message queue if the broker's
     # [DMQ settings](https://docs.solace.com/Messaging/Guaranteed-Msg/Setting-Dead-Msg-Queues.htm) route it there,
-    # and is discarded otherwise.
+    # and is discarded otherwise. A non-transacted `AUTO_ACK` consumer on a queue or durable topic endpoint has
+    # already acknowledged the message on receipt, so it is not redelivered once that acknowledgement reaches the
+    # broker. On a direct topic subscription, in either ack mode, the message is discarded. On a transacted consumer,
+    # the message is part of the transaction: a `commit` consumes it unprocessed and a `rollback` redelivers it.
     #
     # + T - Optional type description of the expected message type; declare a narrowed
     # `record {|*Message; T payload;|}` to have the payload data-bound into `T`
