@@ -46,6 +46,12 @@ public class SdtTextDecoderTest {
                 {"1c0661c08000", "a\u0000"},
                 {"1c0761c0806200", "a\u0000b"},
                 {"1c0b78f09f9880c0807900", "x\uD83D\uDE00\u0000y"},
+                // Supplementary characters as 3-byte surrogate pairs (CESU-8), which JCSMP's getText() also accepts.
+                {"1c0a78eda0bdedb88000", "x\uD83D\uDE00"},
+                {"1c11eda0bdedb880c080eda0bdedb88100", "\uD83D\uDE00\u0000\uD83D\uDE01"},
+                // JCSMP ignores bytes after the declared field.
+                {"1c05616200ffff", "ab"},
+                {"1c0a61eda0bdedb88000ff", "a\uD83D\uDE00"},
         };
     }
 
@@ -79,10 +85,19 @@ public class SdtTextDecoderTest {
                 {"1f00000009ff007800", "the text is not valid UTF-8"},
                 {"1c0561c000", "the text is not valid UTF-8"},
                 {"1c0661c0c100", "the text is not valid UTF-8"},
+                {"1c0778eda0bd00", "the text is not valid UTF-8"},
+                {"1c0978eda0bd787800", "the text is not valid UTF-8"},
+                {"1c09edb080eda08000", "the text is not valid UTF-8"},
+                {"1c0a78eda07fedb08000", "the text is not valid UTF-8"},
+                {"1c0a78eda0bdedb07f00", "the text is not valid UTF-8"},
+                {"1c09eda0bdeda0bd00", "the text is not valid UTF-8"},
+                {"1c0961eda0bdc08000", "the text is not valid UTF-8"},
+                {"1c0261", "declares an invalid length (2)"},
                 {"2c056162", "not a structured data string (tag 0x2C)"},
                 {"1f0000000a61006200", "declares 10 bytes but the attachment holds 9"},
                 {"1f0000000961006201", "not NUL-terminated"},
                 {"1f0000", "truncated"},
+                {"0002", "not a structured data string (tag 0x00)"},
                 {"", "empty"},
         };
     }

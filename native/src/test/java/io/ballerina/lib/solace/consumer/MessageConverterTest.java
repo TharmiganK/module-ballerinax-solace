@@ -92,6 +92,66 @@ public class MessageConverterTest {
         expectThrows(BallerinaSolaceDatabindingException.class, () -> MessageConverter.readText(message));
     }
 
+    @DataProvider
+    public Object[][] modifiedUtf8Content() {
+        return new Object[][]{{"61c08062", "a\u0000b"}, {"78eda0bdedb880", "x\uD83D\uDE00"}};
+    }
+
+    @Test(dataProvider = "modifiedUtf8Content")
+    public void testReadsModifiedUtf8FromXmlContentPart(String contentHex, String expected) {
+        TextMessage message = newTextMessage();
+        message.writeBytes(HexFormat.of().parseHex(contentHex));
+        assertEquals(MessageConverter.readText(message), expected);
+    }
+
+    @Test
+    public void testRejectsUnpairedSurrogateInXmlContentPart() {
+        TextMessage message = newTextMessage();
+        message.writeBytes(HexFormat.of().parseHex("78eda0bd"));
+        expectThrows(BallerinaSolaceDatabindingException.class, () -> MessageConverter.readText(message));
+    }
+
+    @DataProvider
+    public Object[][] decodedLikeJcsmp() {
+        return new Object[][]{
+                {"1c05616200ffff", "ab"},
+                {"1c0a78eda0bdedb88000", "x\uD83D\uDE00"},
+        };
+    }
+
+    @Test(dataProvider = "decodedLikeJcsmp")
+    public void testDecodesLikeJcsmpGetText(String attachmentHex, String expected) {
+        TextMessage message = withAttachment(attachmentHex);
+        assertEquals(message.getText(), expected);
+        assertEquals(MessageConverter.readText(message), expected);
+    }
+
+    @DataProvider
+    public Object[][] shortContentReads() {
+        return new Object[][]{{-1}, {2}};
+    }
+
+    @Test(dataProvider = "shortContentReads")
+    public void testRejectsXmlContentPartThatCannotBeFullyRead(int read) {
+        TextMessage message = newTextMessage();
+        message.writeBytes("abc".getBytes(StandardCharsets.UTF_8));
+        TextMessage unreadable = (TextMessage) Proxy.newProxyInstance(TextMessage.class.getClassLoader(),
+                new Class<?>[]{TextMessage.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("readContentBytes")) {
+                        return read;
+                    }
+                    try {
+                        return method.invoke(message, args);
+                    } catch (InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                });
+        BallerinaSolaceDatabindingException error = expectThrows(BallerinaSolaceDatabindingException.class,
+                () -> MessageConverter.readText(unreadable));
+        assertEquals(error.getMessage(),
+                "Data binding failed: Cannot decode the text of the TextMessage: the XML content part cannot be read");
+    }
+
     @Test
     public void testReadsMessageWithoutTextAsEmptyString() {
         assertEquals(MessageConverter.readText(newTextMessage()), "");

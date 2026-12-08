@@ -272,10 +272,7 @@ create_queue "xmlQueue"
 create_queue "binaryQueue"
 create_queue "invalidJsonQueue"
 create_queue "emptyRestQueue"
-create_queue "textNulQueue"
-create_queue "textNulStringQueue"
-create_queue "textInvalidUtf8Queue"
-create_queue "textNulListenerQueue"
+create_queue "textDecodingQueue"
 
 # Data-binding test queues. Positive (successful-binding) cases share one queue per test file;
 # negative (mismatch) cases each keep their own dedicated queue (see test_config.bal for rationale).

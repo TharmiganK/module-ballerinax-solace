@@ -348,9 +348,13 @@ public class MessageConverter {
         }
         int contentLength = message.getContentLength();
         if (contentLength > 0) {
-            // Some publishers put the text in the XML content part, which getText() does not read.
+            // Some publishers, such as JMS with an XML payload, put the text in the XML content part, where JCSMP's
+            // setXMLContent also writes U+0000 as C0 80.
             byte[] content = new byte[contentLength];
-            message.readContentBytes(content);
+            int read = message.readContentBytes(content);
+            if (read != contentLength) {
+                throw SdtTextDecoder.decodingError("the XML content part cannot be read");
+            }
             return SdtTextDecoder.decodeUtf8(content);
         }
         return "";
